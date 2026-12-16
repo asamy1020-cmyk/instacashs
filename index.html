@@ -564,7 +564,9 @@
             el.style.cssText = "margin:10px 15px 0;padding:10px 12px;border-radius:12px;font-size:0.8rem;font-weight:700;display:none;";
             const container = document.querySelector(".app-container");
             const alertBar = $("alertBar");
-            if (container && alertBar) container.insertBefore(el, alertBar.nextSibling);
+            const parent = alertBar && alertBar.parentNode;
+            if (parent) parent.insertBefore(el, alertBar.nextSibling);
+            else if (container) container.appendChild(el);
         }
         if (!message) { el.style.display = "none"; el.textContent = ""; return; }
         el.style.display = "block";
