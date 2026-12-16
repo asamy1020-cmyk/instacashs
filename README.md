@@ -69,3 +69,12 @@
 2. أنشئ طلب تجريبي وتأكد أنه يظهر في لوحة الإدارة.
 3. جرّب تحديث حالة الطلب من لوحة الإدارة وتأكد أن صفحة "طلباتي" تتحدث.
 4. جرّب تسجيل دخول أدمن بكلمة خاطئة للتأكد من الرفض.
+
+## النشر الحالي (تم تنفيذه)
+- الواجهة: https://asamy1020-cmyk.github.io/instacashs/
+- لوحة الإدارة: https://asamy1020-cmyk.github.io/instacashs/admin/
+- الـ API: https://instacashs-api.a-samy1020.workers.dev
+- مستودع GitHub: `asamy1020-cmyk/instacashs` (عام، GitHub Pages من `main` / root).
+- قاعدة البيانات: Supabase project `ksrpziibrxwzibnydave` (المؤسسة `instacashs`).
+- `ALLOWED_ORIGIN` مضبوط على نطاق GitHub Pages فقط.
+- تنبيهات Telegram: تُفعّل بإضافة `TELEGRAM_BOT_TOKEN` و `TELEGRAM_CHAT_ID` كأسرار في الـ Worker.
