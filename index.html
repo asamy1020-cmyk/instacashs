@@ -344,32 +344,29 @@
         <div class="trust-banner">⚡️ أموالك في أمان ⚡️ حول وأنت مطمئن ⚡️</div>
 
         <div class="card">
-            <div class="route-tabs">
-                <button id="tab-cash-to-instapay" class="route-tab active" onclick="setDirection('cash_to_instapay')">محافظ كاش ➔ إنستاباي</button>
-                <button id="tab-instapay-to-cash" class="route-tab" onclick="setDirection('instapay_to_cash')">إنستاباي ➔ محافظ كاش</button>
+            <div style="font-size:0.78rem;color:var(--muted);line-height:1.8;margin-bottom:12px;">
+                اختر الوسيلة التي تحوّل منها والوسيلة التي تستقبل عليها. كل الوسائل — بما فيها كل عناوين إنستاباي — متاحة للاختيار.
             </div>
 
             <div class="calc-box">
                 <div class="calc-label">
-                    <span>أنت ترسل (المبلغ المطلوب تحويله)</span>
+                    <span>أنت ترسل من (الوسيلة)</span>
                     <span>EGP</span>
                 </div>
                 <div class="calc-row">
                     <input type="number" id="sendAmount" value="1020" min="100" oninput="calcFromSend()">
-                    <select id="sendMethod" class="method-select" onchange="updateUI()"></select>
-                    <div id="sendFixedBadge" class="badge-pill" style="display:none;">🟣 InstaPay</div>
+                    <select id="sendMethod" class="method-select" onchange="onMethodChange()"></select>
                 </div>
             </div>
 
             <div class="calc-box">
                 <div class="calc-label">
-                    <span>أنت تستقبل (الصافي على حسابك)</span>
+                    <span>أنت تستقبل على (الوسيلة)</span>
                     <span>EGP</span>
                 </div>
                 <div class="calc-row">
                     <input type="number" id="receiveAmount" value="1000" min="100" oninput="calcFromReceive()">
-                    <div id="receiveFixedBadge" class="badge-pill">🟣 InstaPay</div>
-                    <select id="receiveMethod" class="method-select" style="display:none;" onchange="updateUI()"></select>
+                    <select id="receiveMethod" class="method-select" onchange="onMethodChange()"></select>
                 </div>
             </div>
 
@@ -517,17 +514,29 @@
 
     let config = { ...FALLBACK_CONFIG };
     let direction = "cash_to_instapay";
-    let walletMethods = [];
-    let instapayMethod = null;
+    let allMethods = [];
 
-    function currentInstapayLabel() {
-        return instapayMethod ? instapayMethod.label : "إنستاباي";
+    function methodByKey(key) {
+        return allMethods.find(m => m && m.method_key === key) || null;
+    }
+
+    function methodKind(key) {
+        const m = methodByKey(key);
+        return m ? m.kind : null;
     }
 
     function methodLabel(key) {
-        if (instapayMethod && instapayMethod.method_key === key) return instapayMethod.label;
-        const m = walletMethods.find(x => x.method_key === key);
+        const m = methodByKey(key);
         return m ? m.label : key || "";
+    }
+
+    function currentDirection() {
+        const send = document.getElementById("sendMethod");
+        return methodKind(send ? send.value : "") === "instapay" ? "instapay_to_cash" : "cash_to_instapay";
+    }
+
+    function syncDirection() {
+        direction = currentDirection();
     }
 
     function populateMethodSelect(select, list) {
@@ -658,42 +667,46 @@
             if (!res.ok) return false;
             const data = await res.json().catch(() => ({}));
             const list = Array.isArray(data.methods) ? data.methods : [];
-            walletMethods = list.filter(m => m && m.kind === "wallet" && m.is_active !== false);
-            instapayMethod = list.find(m => m && m.kind === "instapay" && m.is_active !== false) || null;
+            allMethods = list.filter(m => m && m.method_key && m.is_active !== false);
 
-            populateMethodSelect($("sendMethod"), walletMethods);
-            populateMethodSelect($("receiveMethod"), walletMethods);
-
-            const instaLabel = currentInstapayLabel();
-            $("sendFixedBadge").textContent = `🟣 ${instaLabel}`;
-            $("receiveFixedBadge").textContent = `🟣 ${instaLabel}`;
-            $("tab-cash-to-instapay").textContent = `محافظ كاش ➔ ${instaLabel}`;
-            $("tab-instapay-to-cash").textContent = `${instaLabel} ➔ محافظ كاش`;
-            return true;
+            populateMethodSelect($("sendMethod"), allMethods);
+            populateMethodSelect($("receiveMethod"), allMethods);
+            syncMethodSelection();
+            return allMethods.length >= 2;
         } catch (_) {
             return false;
         }
     }
 
+    function syncMethodSelection() {
+        const send = $("sendMethod");
+        const receive = $("receiveMethod");
+        if (!send || !receive || !allMethods.length) return;
+        if (!allMethods.some(m => m.method_key === send.value)) send.value = allMethods[0].method_key;
+        if (!allMethods.some(m => m.method_key === receive.value) || receive.value === send.value) {
+            const alt = allMethods.find(m => m.method_key !== send.value);
+            if (alt) receive.value = alt.method_key;
+        }
+        syncDirection();
+    }
+
+    function onMethodChange() {
+        syncMethodSelection();
+        updateUI();
+        calcFromReceive();
+    }
+
     function getCurrentRate() {
-        const perMille = direction === "cash_to_instapay"
+        const perMille = currentDirection() === "cash_to_instapay"
             ? Number(config.per_mille_cash_to_insta || 20)
             : Number(config.per_mille_insta_to_cash || 20);
         const safePerMille = Number.isFinite(perMille) ? perMille : 20;
         return { perMille: safePerMille, decimal: safePerMille / 1000 };
     }
 
-    function setDirection(dir) {
-        direction = dir;
-        $("tab-cash-to-instapay").classList.toggle("active", dir === "cash_to_instapay");
-        $("tab-instapay-to-cash").classList.toggle("active", dir === "instapay_to_cash");
-
-        const isCashToInsta = dir === "cash_to_instapay";
-        $("sendMethod").style.display = isCashToInsta ? "block" : "none";
-        $("sendFixedBadge").style.display = isCashToInsta ? "none" : "block";
-        $("receiveFixedBadge").style.display = isCashToInsta ? "block" : "none";
-        $("receiveMethod").style.display = isCashToInsta ? "none" : "block";
-
+    function setDirection() {
+        // Older cached pages may still call this; the direction now follows the selected method.
+        syncDirection();
         updateUI();
         calcFromReceive();
     }
@@ -703,19 +716,12 @@
         const sampleSend = Math.round(1000 * (1 + decimal));
         const minAmt = toNum(config.min_amount || 1000);
         const maxAmt = toNum(config.max_amount || 60000);
-        const isCashToInsta = direction === "cash_to_instapay";
-        const methodKey = isCashToInsta ? $("sendMethod").value : $("receiveMethod").value;
-        const label = methodLabel(methodKey);
+        const sendLabel = methodLabel($("sendMethod") ? $("sendMethod").value : "") || "الوسيلة المرسلة";
+        const receiveLabel = methodLabel($("receiveMethod") ? $("receiveMethod").value : "") || "الوسيلة المستلمة";
 
-        if (isCashToInsta) {
-            $("rateInfo").innerHTML =
-                `الحد الأدنى: <strong>${fmtMoney(minAmt)} جنيه</strong> | الحد الأقصى: <strong>${fmtMoney(maxAmt)} جنيه</strong><br>` +
-                `سعر الصرف: <strong>1000 إنستاباي = ${fmtMoney(sampleSend)} ${escapeHtml(label)}</strong> (${fmtMoney(perMille)} على الألف)`;
-        } else {
-            $("rateInfo").innerHTML =
-                `الحد الأدنى: <strong>${fmtMoney(minAmt)} جنيه</strong> | الحد الأقصى: <strong>${fmtMoney(maxAmt)} جنيه</strong><br>` +
-                `سعر الصرف: <strong>1000 ${escapeHtml(label)} = ${fmtMoney(sampleSend)} إنستاباي</strong> (${fmtMoney(perMille)} على الألف)`;
-        }
+        $("rateInfo").innerHTML =
+            `الحد الأدنى: <strong>${fmtMoney(minAmt)} جنيه</strong> | الحد الأقصى: <strong>${fmtMoney(maxAmt)} جنيه</strong><br>` +
+            `سعر الصرف: <strong>1000 ${escapeHtml(receiveLabel)} = ${fmtMoney(sampleSend)} ${escapeHtml(sendLabel)}</strong> (${fmtMoney(perMille)} على الألف)`;
     }
 
     function escapeHtml(str) {
@@ -746,8 +752,8 @@
             return;
         }
 
-        await loadPaymentMethods();
-        if (!walletMethods.length || !instapayMethod) {
+        const methodsReady = await loadPaymentMethods();
+        if (!methodsReady) {
             showError("وسائل التحويل غير متاحة حالياً. حاول تحديث الصفحة أو تواصل مع الدعم.");
             return;
         }
@@ -766,19 +772,19 @@
             return;
         }
 
-        const isCashToInsta = direction === "cash_to_instapay";
-        const walletKey = isCashToInsta ? $("sendMethod").value : $("receiveMethod").value;
-        if (!walletMethods.some(m => m.method_key === walletKey)) {
-            showError("اختر وسيلة تحويل متاحة أولاً.");
+        const sourceKey = $("sendMethod").value;
+        const destKey = $("receiveMethod").value;
+        const sourceMethod = methodByKey(sourceKey);
+        const destMethod = methodByKey(destKey);
+        if (!sourceMethod || !destMethod || sourceKey === destKey) {
+            showError("اختر وسيلتين مختلفتين للتحويل والاستلام.");
             return;
         }
-        const instaLabel = instapayMethod.label;
-        const poolProvider = isCashToInsta ? walletKey : instapayMethod.method_key;
-        const sendText = isCashToInsta ? methodLabel(walletKey) : instaLabel;
-        let target = "";
+        syncDirection();
 
+        let target = "";
         try {
-            const res = await fetch(`${API_BASE_URL}/api/receiving-account?provider=${encodeURIComponent(poolProvider)}&amount=${encodeURIComponent(send)}`, {
+            const res = await fetch(`${API_BASE_URL}/api/receiving-account?provider=${encodeURIComponent(sourceKey)}&amount=${encodeURIComponent(send)}`, {
                 headers: { 'Accept': 'application/json' },
                 cache: 'no-store'
             });
@@ -790,7 +796,7 @@
             if (typeof data.account === "string" && data.account) {
                 target = data.account;
             } else {
-                showError("عذراً، لا توجد محافظ استقبال متاحة حالياً لهذه الوسيلة بهذا المبلغ. جرّب لاحقاً أو اختر وسيلة أخرى.");
+                showError("عذراً، لا توجد حسابات استقبال متاحة حالياً لهذه الوسيلة بهذا المبلغ. جرّب لاحقاً أو اختر وسيلة أخرى.");
                 return;
             }
         } catch (_) {
@@ -799,22 +805,20 @@
         }
 
         $("modalSendAmt").textContent = fmtMoney(send);
-        $("modalSendMethod").textContent = sendText;
+        $("modalSendMethod").textContent = sourceMethod.label;
         $("targetWalletNumber").textContent = target;
 
-        $("senderFieldLabel").textContent = isCashToInsta
+        const sourceIsWallet = sourceMethod.kind === "wallet";
+        const destIsWallet = destMethod.kind === "wallet";
+        $("senderFieldLabel").textContent = sourceIsWallet
             ? "رقم المحفظة التي قمت بالتحويل منها:"
-            : `عنوان ${instaLabel} الذي ستحول منه:`;
-        $("senderAccount").placeholder = isCashToInsta
-            ? "مثال: 010xxxxxxxx"
-            : "مثال: name@instapay";
+            : `عنوان ${sourceMethod.label} الذي ستحول منه:`;
+        $("senderAccount").placeholder = sourceIsWallet ? "مثال: 010xxxxxxxx" : "مثال: name@instapay";
 
-        $("receiverFieldLabel").textContent = isCashToInsta
-            ? `عنوان ${instaLabel} (IPA) أو رقم الاستلام:`
-            : `رقم محفظة (${methodLabel(walletKey)}) المستقبل عليها:`;
-        $("receiverAccount").placeholder = isCashToInsta
-            ? "مثال: ahmedsamy286@instapay"
-            : "مثال: 010xxxxxxxx";
+        $("receiverFieldLabel").textContent = destIsWallet
+            ? `رقم محفظة (${destMethod.label}) المستقبل عليها:`
+            : `عنوان ${destMethod.label} (IPA) أو رقم الاستلام:`;
+        $("receiverAccount").placeholder = destIsWallet ? "مثال: 010xxxxxxxx" : "مثال: name@instapay";
 
         $("senderAccount").value = "";
         $("receiverAccount").value = "";
@@ -900,20 +904,25 @@
     }
 
     function validateClientOrder(payload) {
-        const { direction, wallet_provider, sender_account, receiver_account, receive_amount } = payload;
-        if (!['cash_to_instapay', 'instapay_to_cash'].includes(direction)) return "مسار التحويل غير صحيح.";
-        if (!walletMethods.some(m => m.method_key === wallet_provider)) return "وسيلة المحفظة غير صحيحة.";
+        const { direction, wallet_provider, destination_provider, sender_account, receiver_account, receive_amount } = payload;
+        const sourceKind = methodKind(wallet_provider);
+        const destKind = methodKind(destination_provider);
+        if (!sourceKind || !destKind || wallet_provider === destination_provider) {
+            return "اختر وسيلتين مختلفتين للتحويل والاستلام.";
+        }
+        if (direction !== (sourceKind === "instapay" ? "instapay_to_cash" : "cash_to_instapay")) {
+            return "مسار التحويل غير صحيح.";
+        }
         const minAmt = toNum(config.min_amount || 1000);
         const maxAmt = toNum(config.max_amount || 60000);
         if (!Number.isFinite(receive_amount) || receive_amount < minAmt || receive_amount > maxAmt) {
             return `المبلغ يجب أن يكون بين ${fmtMoney(minAmt)} و ${fmtMoney(maxAmt)} جنيه.`;
         }
-        if (direction === 'cash_to_instapay') {
-            if (!isWalletNumber(sender_account)) return "رقم المحفظة المرسل غير صحيح.";
-            if (!isIpa(receiver_account)) return "عنوان إنستاباي (IPA) المستلم غير صحيح.";
-        } else {
-            if (!isIpa(sender_account)) return "عنوان إنستاباي (IPA) المرسل غير صحيح.";
-            if (!isWalletNumber(receiver_account)) return "رقم المحفظة المستلم غير صحيح.";
+        if (sourceKind === "wallet" ? !isWalletNumber(sender_account) : !isIpa(sender_account)) {
+            return sourceKind === "wallet" ? "رقم المحفظة المرسل غير صحيح." : "عنوان IPA المرسل غير صحيح.";
+        }
+        if (destKind === "wallet" ? !isWalletNumber(receiver_account) : !isIpa(receiver_account)) {
+            return destKind === "wallet" ? "رقم المحفظة المستلم غير صحيح." : "عنوان IPA المستلم غير صحيح.";
         }
         return null;
     }
@@ -931,15 +940,21 @@
         const sender = normalizeWalletNumber($("senderAccount").value);
         const receiver = normalizeWalletNumber($("receiverAccount").value);
 
-        const isCashToInsta = direction === "cash_to_instapay";
-        const walletKey = isCashToInsta ? $("sendMethod").value : $("receiveMethod").value;
-        const walletLabel = methodLabel(walletKey);
-        const instaLabel = currentInstapayLabel();
+        syncMethodSelection();
+        const sourceKey = $("sendMethod").value;
+        const destKey = $("receiveMethod").value;
+        const sourceMethod = methodByKey(sourceKey);
+        const destMethod = methodByKey(destKey);
+        if (!sourceMethod || !destMethod || sourceKey === destKey) {
+            showError("اختر وسيلتين مختلفتين للتحويل والاستلام.");
+            return;
+        }
         const payload = {
-            direction,
-            wallet_provider: walletKey,
-            send_method: isCashToInsta ? walletLabel : instaLabel,
-            receive_method: isCashToInsta ? instaLabel : walletLabel,
+            direction: currentDirection(),
+            wallet_provider: sourceKey,
+            destination_provider: destKey,
+            send_method: sourceMethod.label,
+            receive_method: destMethod.label,
             send_amount: Number($("sendAmount").value),
             receive_amount: Number($("receiveAmount").value),
             target_account: $("targetWalletNumber").textContent.trim(),
