@@ -1,5 +1,6 @@
 const API_BASE = (window.INSTACASH_API_BASE || "").replace(/\/$/, "");
 let adminToken = sessionStorage.getItem("instacash_admin_token") || "";
+let adminConfig = {};
 
 function $(id) { return document.getElementById(id); }
 
@@ -96,12 +97,9 @@ async function showDashboard() {
 async function loadAdminData() {
     try {
         const cfg = await apiFetch('/api/config');
+        adminConfig = cfg || {};
         $("siteOpen").value = String(Boolean(cfg.site_open));
         $("workHours").value = cfg.work_hours || "";
-        $("vodafoneWallet").value = cfg.vodafone_wallet || "";
-        $("etisalatWallet").value = cfg.etisalat_wallet || "";
-        $("orangeWallet").value = cfg.orange_wallet || "";
-        $("instapayIpa").value = cfg.instapay_ipa || "";
         $("whatsappNumber").value = cfg.whatsapp_number || "";
         $("perMilleCashToInsta").value = cfg.per_mille_cash_to_insta ?? 20;
         $("perMilleInstaToCash").value = cfg.per_mille_insta_to_cash ?? 20;
@@ -203,10 +201,10 @@ async function saveSettings() {
     const body = {
         site_open: $("siteOpen").value === "true",
         work_hours: $("workHours").value.trim(),
-        vodafone_wallet: $("vodafoneWallet").value.trim(),
-        etisalat_wallet: $("etisalatWallet").value.trim(),
-        orange_wallet: $("orangeWallet").value.trim(),
-        instapay_ipa: $("instapayIpa").value.trim(),
+        vodafone_wallet: adminConfig.vodafone_wallet || "01068571314",
+        etisalat_wallet: adminConfig.etisalat_wallet || "01068571314",
+        orange_wallet: adminConfig.orange_wallet || "01068571314",
+        instapay_ipa: adminConfig.instapay_ipa || "ahmedsamy286@instapay",
         whatsapp_number: $("whatsappNumber").value.trim(),
         per_mille_cash_to_insta: Number($("perMilleCashToInsta").value),
         per_mille_insta_to_cash: Number($("perMilleInstaToCash").value),
