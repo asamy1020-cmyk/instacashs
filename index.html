@@ -356,11 +356,7 @@
                 </div>
                 <div class="calc-row">
                     <input type="number" id="sendAmount" value="1020" min="100" oninput="calcFromSend()">
-                    <select id="sendMethod" class="method-select" onchange="updateUI()">
-                        <option value="vodafone">🔴 فودافون كاش</option>
-                        <option value="etisalat">🟢 اتصالات كاش</option>
-                        <option value="orange">🟠 أورنج كاش</option>
-                    </select>
+                    <select id="sendMethod" class="method-select" onchange="updateUI()"></select>
                     <div id="sendFixedBadge" class="badge-pill" style="display:none;">🟣 InstaPay</div>
                 </div>
             </div>
@@ -373,11 +369,7 @@
                 <div class="calc-row">
                     <input type="number" id="receiveAmount" value="1000" min="100" oninput="calcFromReceive()">
                     <div id="receiveFixedBadge" class="badge-pill">🟣 InstaPay</div>
-                    <select id="receiveMethod" class="method-select" style="display:none;" onchange="updateUI()">
-                        <option value="vodafone">🔴 فودافون كاش</option>
-                        <option value="etisalat">🟢 اتصالات كاش</option>
-                        <option value="orange">🟠 أورنج كاش</option>
-                    </select>
+                    <select id="receiveMethod" class="method-select" style="display:none;" onchange="updateUI()"></select>
                 </div>
             </div>
 
@@ -516,10 +508,6 @@
     const FALLBACK_CONFIG = {
         site_open: true,
         work_hours: "من 8 صباحا إلى 12 ليلا",
-        vodafone_wallet: "01068571314",
-        etisalat_wallet: "01068571314",
-        orange_wallet: "01068571314",
-        instapay_ipa: "ahmedsamy286@instapay",
         whatsapp_number: "201068571314",
         per_mille_cash_to_insta: 20,
         per_mille_insta_to_cash: 20,
@@ -529,13 +517,38 @@
 
     let config = { ...FALLBACK_CONFIG };
     let direction = "cash_to_instapay";
+    let walletMethods = [];
+    let instapayMethod = null;
 
-    const METHOD_LABELS = {
-        vodafone: "فودافون كاش",
-        etisalat: "اتصالات كاش",
-        orange: "أورنج كاش",
-        instapay: "إنستاباي (InstaPay)"
-    };
+    function currentInstapayLabel() {
+        return instapayMethod ? instapayMethod.label : "إنستاباي";
+    }
+
+    function methodLabel(key) {
+        if (instapayMethod && instapayMethod.method_key === key) return instapayMethod.label;
+        const m = walletMethods.find(x => x.method_key === key);
+        return m ? m.label : key || "";
+    }
+
+    function populateMethodSelect(select, list) {
+        if (!select) return;
+        const previous = select.value;
+        select.innerHTML = "";
+        if (!list.length) {
+            const opt = document.createElement("option");
+            opt.value = "";
+            opt.textContent = "لا توجد وسائل متاحة حالياً";
+            select.appendChild(opt);
+            return;
+        }
+        for (const m of list) {
+            const opt = document.createElement("option");
+            opt.value = m.method_key;
+            opt.textContent = m.label;
+            select.appendChild(opt);
+        }
+        if (list.some(m => m.method_key === previous)) select.value = previous;
+    }
 
     function $(id) { return document.getElementById(id); }
     function safeText(v, fallback = "") {
@@ -622,7 +635,7 @@
             return;
         }
         try {
-            const res = await fetch(`${API_BASE_URL}/api/config`, { headers: { 'Accept': 'application/json' } });
+            const res = await fetch(`${API_BASE_URL}/api/config`, { headers: { 'Accept': 'application/json' }, cache: 'no-store' });
             if (res.ok) {
                 const data = await res.json();
                 config = { ...FALLBACK_CONFIG, ...data };
@@ -633,6 +646,33 @@
             setApiStatus("تعذر الاتصال بالخادم. تأكد من رابط API وأن خدمة Worker تعمل.", true);
         }
         applyConfig();
+    }
+
+    async function loadPaymentMethods() {
+        if (!API_BASE_URL) return false;
+        try {
+            const res = await fetch(`${API_BASE_URL}/api/methods`, {
+                headers: { 'Accept': 'application/json' },
+                cache: 'no-store'
+            });
+            if (!res.ok) return false;
+            const data = await res.json().catch(() => ({}));
+            const list = Array.isArray(data.methods) ? data.methods : [];
+            walletMethods = list.filter(m => m && m.kind === "wallet" && m.is_active !== false);
+            instapayMethod = list.find(m => m && m.kind === "instapay" && m.is_active !== false) || null;
+
+            populateMethodSelect($("sendMethod"), walletMethods);
+            populateMethodSelect($("receiveMethod"), walletMethods);
+
+            const instaLabel = currentInstapayLabel();
+            $("sendFixedBadge").textContent = `🟣 ${instaLabel}`;
+            $("receiveFixedBadge").textContent = `🟣 ${instaLabel}`;
+            $("tab-cash-to-instapay").textContent = `محافظ كاش ➔ ${instaLabel}`;
+            $("tab-instapay-to-cash").textContent = `${instaLabel} ➔ محافظ كاش`;
+            return true;
+        } catch (_) {
+            return false;
+        }
     }
 
     function getCurrentRate() {
@@ -665,7 +705,7 @@
         const maxAmt = toNum(config.max_amount || 60000);
         const isCashToInsta = direction === "cash_to_instapay";
         const methodKey = isCashToInsta ? $("sendMethod").value : $("receiveMethod").value;
-        const label = METHOD_LABELS[methodKey] || methodKey;
+        const label = methodLabel(methodKey);
 
         if (isCashToInsta) {
             $("rateInfo").innerHTML =
@@ -699,18 +739,16 @@
         $("sendAmount").value = Math.ceil(receive * (1 + decimal));
     }
 
-    function getReceivingTarget(walletKey) {
-        if (direction === "instapay_to_cash") return safeText(config.instapay_ipa, FALLBACK_CONFIG.instapay_ipa);
-        if (walletKey === "vodafone") return safeText(config.vodafone_wallet, FALLBACK_CONFIG.vodafone_wallet);
-        if (walletKey === "etisalat") return safeText(config.etisalat_wallet, FALLBACK_CONFIG.etisalat_wallet);
-        if (walletKey === "orange") return safeText(config.orange_wallet, FALLBACK_CONFIG.orange_wallet);
-        return safeText(config.vodafone_wallet, FALLBACK_CONFIG.vodafone_wallet);
-    }
-
     async function openCheckout() {
         if (!config.site_open) return;
         if (!API_BASE_URL) {
             showError("لم يتم ضبط رابط الخادم (API) بعد. تواصل مع صاحب الموقع.");
+            return;
+        }
+
+        await loadPaymentMethods();
+        if (!walletMethods.length || !instapayMethod) {
+            showError("وسائل التحويل غير متاحة حالياً. حاول تحديث الصفحة أو تواصل مع الدعم.");
             return;
         }
 
@@ -730,23 +768,34 @@
 
         const isCashToInsta = direction === "cash_to_instapay";
         const walletKey = isCashToInsta ? $("sendMethod").value : $("receiveMethod").value;
-        const poolProvider = isCashToInsta ? walletKey : "instapay";
-        const sendText = isCashToInsta ? METHOD_LABELS[walletKey] : METHOD_LABELS.instapay;
-        let target = getReceivingTarget(walletKey);
+        if (!walletMethods.some(m => m.method_key === walletKey)) {
+            showError("اختر وسيلة تحويل متاحة أولاً.");
+            return;
+        }
+        const instaLabel = instapayMethod.label;
+        const poolProvider = isCashToInsta ? walletKey : instapayMethod.method_key;
+        const sendText = isCashToInsta ? methodLabel(walletKey) : instaLabel;
+        let target = "";
 
         try {
-            const res = await fetch(`${API_BASE_URL}/api/receiving-account?provider=${encodeURIComponent(poolProvider)}&amount=${encodeURIComponent(send)}`, { headers: { 'Accept': 'application/json' } });
-            if (res.ok) {
-                const data = await res.json().catch(() => ({}));
-                if (data && typeof data.account === "string" && data.account) {
-                    target = data.account;
-                } else if (data && data.account === null) {
-                    showError("عذراً، لا توجد محافظ استقبال متاحة حالياً لهذه الوسيلة. جرّب لاحقاً أو اختر وسيلة أخرى.");
-                    return;
-                }
+            const res = await fetch(`${API_BASE_URL}/api/receiving-account?provider=${encodeURIComponent(poolProvider)}&amount=${encodeURIComponent(send)}`, {
+                headers: { 'Accept': 'application/json' },
+                cache: 'no-store'
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                showError(data.error || "تعذر جلب بيانات الاستقبال. حاول مرة أخرى.");
+                return;
+            }
+            if (typeof data.account === "string" && data.account) {
+                target = data.account;
+            } else {
+                showError("عذراً، لا توجد محافظ استقبال متاحة حالياً لهذه الوسيلة بهذا المبلغ. جرّب لاحقاً أو اختر وسيلة أخرى.");
+                return;
             }
         } catch (_) {
-            // fallback to config value if the lookup endpoint is unreachable
+            showError("تعذر الاتصال بالخادم لجلب بيانات الاستقبال. حاول مرة أخرى.");
+            return;
         }
 
         $("modalSendAmt").textContent = fmtMoney(send);
@@ -755,14 +804,14 @@
 
         $("senderFieldLabel").textContent = isCashToInsta
             ? "رقم المحفظة التي قمت بالتحويل منها:"
-            : "عنوان إنستاباي (IPA) الذي ستحول منه:";
+            : `عنوان ${instaLabel} الذي ستحول منه:`;
         $("senderAccount").placeholder = isCashToInsta
             ? "مثال: 010xxxxxxxx"
             : "مثال: name@instapay";
 
         $("receiverFieldLabel").textContent = isCashToInsta
-            ? "عنوان إنستاباي (IPA) أو رقم الاستلام:"
-            : `رقم محفظة (${METHOD_LABELS[walletKey]}) المستقبل عليها:`;
+            ? `عنوان ${instaLabel} (IPA) أو رقم الاستلام:`
+            : `رقم محفظة (${methodLabel(walletKey)}) المستقبل عليها:`;
         $("receiverAccount").placeholder = isCashToInsta
             ? "مثال: ahmedsamy286@instapay"
             : "مثال: 010xxxxxxxx";
@@ -853,7 +902,7 @@
     function validateClientOrder(payload) {
         const { direction, wallet_provider, sender_account, receiver_account, receive_amount } = payload;
         if (!['cash_to_instapay', 'instapay_to_cash'].includes(direction)) return "مسار التحويل غير صحيح.";
-        if (!['vodafone', 'etisalat', 'orange'].includes(wallet_provider)) return "وسيلة المحفظة غير صحيحة.";
+        if (!walletMethods.some(m => m.method_key === wallet_provider)) return "وسيلة المحفظة غير صحيحة.";
         const minAmt = toNum(config.min_amount || 1000);
         const maxAmt = toNum(config.max_amount || 60000);
         if (!Number.isFinite(receive_amount) || receive_amount < minAmt || receive_amount > maxAmt) {
@@ -884,11 +933,13 @@
 
         const isCashToInsta = direction === "cash_to_instapay";
         const walletKey = isCashToInsta ? $("sendMethod").value : $("receiveMethod").value;
+        const walletLabel = methodLabel(walletKey);
+        const instaLabel = currentInstapayLabel();
         const payload = {
             direction,
             wallet_provider: walletKey,
-            send_method: isCashToInsta ? METHOD_LABELS[walletKey] : METHOD_LABELS.instapay,
-            receive_method: isCashToInsta ? METHOD_LABELS.instapay : METHOD_LABELS[walletKey],
+            send_method: isCashToInsta ? walletLabel : instaLabel,
+            receive_method: isCashToInsta ? instaLabel : walletLabel,
             send_amount: Number($("sendAmount").value),
             receive_amount: Number($("receiveAmount").value),
             target_account: $("targetWalletNumber").textContent.trim(),
@@ -1063,7 +1114,7 @@
         // Secure lookup for new records (with secret)
         for (const rec of records.slice(0, 20)) {
             try {
-                const res = await fetch(`${API_BASE_URL}/api/orders/lookup?code=${encodeURIComponent(rec.code)}&secret=${encodeURIComponent(rec.secret)}`);
+                const res = await fetch(`${API_BASE_URL}/api/orders/lookup?code=${encodeURIComponent(rec.code)}&secret=${encodeURIComponent(rec.secret)}`, { cache: 'no-store' });
                 if (res.ok) {
                     const data = await res.json();
                     const order = Array.isArray(data.orders) ? data.orders[0] : null;
@@ -1082,7 +1133,7 @@
         const uncoveredLegacy = legacyCodes.filter(c => !seenCodes.has(c)).slice(0, 20);
         if (uncoveredLegacy.length > 0) {
             try {
-                const res = await fetch(`${API_BASE_URL}/api/orders/lookup?codes=${encodeURIComponent(uncoveredLegacy.join(","))}`);
+                const res = await fetch(`${API_BASE_URL}/api/orders/lookup?codes=${encodeURIComponent(uncoveredLegacy.join(","))}`, { cache: 'no-store' });
                 if (res.ok) {
                     const data = await res.json();
                     if (Array.isArray(data.orders)) {
@@ -1132,7 +1183,14 @@
         if (tab === "orders") refreshOrders();
     }
 
-    loadRemoteConfig();
+    async function initApp() {
+        await loadRemoteConfig();
+        await loadPaymentMethods();
+        updateUI();
+        calcFromReceive();
+    }
+
+    initApp();
 </script>
 
 </body>
