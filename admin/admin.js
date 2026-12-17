@@ -157,15 +157,15 @@ function renderMethods() {
         return `
             <tr>
                 <td><input id="methodLabel-${Number(m.id)}" type="text" value="${escapeHtml(m.label)}" style="min-width:150px;padding:6px;"></td>
-                <td>${isInsta ? "إنستاباي / أساسي" : "محفظة كاش"}</td>
+                <td>${isInsta ? "إنستاباي / IPA" : "محفظة كاش"}</td>
                 <td><code>${escapeHtml(m.method_key)}</code></td>
                 <td><input id="methodOrder-${Number(m.id)}" type="number" value="${Number(m.sort_order || 0)}" style="width:80px;padding:6px;"></td>
-                <td>${isInsta
-                    ? '<span style="color:#059669;font-weight:700;">مفعلة دائمًا</span>'
-                    : `<select id="methodActive-${Number(m.id)}" style="padding:6px;">
-                            <option value="true" ${m.is_active ? "selected" : ""}>مفعلة</option>
-                            <option value="false" ${!m.is_active ? "selected" : ""}>موقوفة</option>
-                       </select>`}</td>
+                <td>
+                    <select id="methodActive-${Number(m.id)}" style="padding:6px;">
+                        <option value="true" ${m.is_active ? "selected" : ""}>مفعلة</option>
+                        <option value="false" ${!m.is_active ? "selected" : ""}>موقوفة</option>
+                    </select>
+                </td>
                 <td><button class="btn btn-sm" onclick="savePaymentMethod(${Number(m.id)})">حفظ</button></td>
             </tr>
         `;
