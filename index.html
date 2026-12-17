@@ -707,7 +707,7 @@
         return safeText(config.vodafone_wallet, FALLBACK_CONFIG.vodafone_wallet);
     }
 
-    function openCheckout() {
+    async function openCheckout() {
         if (!config.site_open) return;
         if (!API_BASE_URL) {
             showError("لم يتم ضبط رابط الخادم (API) بعد. تواصل مع صاحب الموقع.");
@@ -730,8 +730,24 @@
 
         const isCashToInsta = direction === "cash_to_instapay";
         const walletKey = isCashToInsta ? $("sendMethod").value : $("receiveMethod").value;
+        const poolProvider = isCashToInsta ? walletKey : "instapay";
         const sendText = isCashToInsta ? METHOD_LABELS[walletKey] : METHOD_LABELS.instapay;
-        const target = getReceivingTarget(walletKey);
+        let target = getReceivingTarget(walletKey);
+
+        try {
+            const res = await fetch(`${API_BASE_URL}/api/receiving-account?provider=${encodeURIComponent(poolProvider)}&amount=${encodeURIComponent(send)}`, { headers: { 'Accept': 'application/json' } });
+            if (res.ok) {
+                const data = await res.json().catch(() => ({}));
+                if (data && typeof data.account === "string" && data.account) {
+                    target = data.account;
+                } else if (data && data.account === null) {
+                    showError("عذراً، لا توجد محافظ استقبال متاحة حالياً لهذه الوسيلة. جرّب لاحقاً أو اختر وسيلة أخرى.");
+                    return;
+                }
+            }
+        } catch (_) {
+            // fallback to config value if the lookup endpoint is unreachable
+        }
 
         $("modalSendAmt").textContent = fmtMoney(send);
         $("modalSendMethod").textContent = sendText;
