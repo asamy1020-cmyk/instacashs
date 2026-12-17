@@ -1,6 +1,7 @@
 const API_BASE = (window.INSTACASH_API_BASE || "").replace(/\/$/, "");
 let adminToken = sessionStorage.getItem("instacash_admin_token") || "";
 let adminConfig = {};
+let adminMethods = [];
 
 function $(id) { return document.getElementById(id); }
 
@@ -38,7 +39,7 @@ function setBusy(btn, busy, text) {
 
 async function apiFetch(path, options = {}) {
     if (!API_BASE) throw new Error("لم يتم ضبط رابط API_BASE في لوحة الإدارة.");
-    const res = await fetch(`${API_BASE}${path}`, options);
+    const res = await fetch(`${API_BASE}${path}`, { cache: "no-store", ...options });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
         const msg = data && data.error ? data.error : `HTTP ${res.status}`;
@@ -110,7 +111,66 @@ async function loadAdminData() {
         alert("تعذر تحميل الإعدادات: " + e.message);
     }
 
+    await loadMethods();
     await Promise.all([loadWallets(), loadOrders()]);
+}
+
+async function loadMethods() {
+    try {
+        const data = await apiFetch('/api/admin/methods', { headers: authHeaders() });
+        adminMethods = data.methods || [];
+        renderMethods();
+        populateProviderSelect();
+    } catch (e) {
+        if (String(e.message).includes('غير مصرح')) return handleAuthError();
+        alert("تعذر تحميل وسائل التحويل: " + e.message);
+    }
+}
+
+function methodName(key, kind) {
+    const m = adminMethods.find(x => x.method_key === key);
+    if (m) return m.label;
+    if (kind === "instapay") return "إنستاباي";
+    return key || "—";
+}
+
+function populateProviderSelect() {
+    const sel = $("newWalletProvider");
+    if (!sel) return;
+    const previous = sel.value;
+    sel.innerHTML = "";
+    const list = adminMethods.slice().sort((a, b) => (Number(a.sort_order || 0) - Number(b.sort_order || 0)) || (Number(a.id) - Number(b.id)));
+    for (const m of list) {
+        const opt = document.createElement("option");
+        opt.value = m.method_key;
+        opt.textContent = m.label + (m.kind === "instapay" ? " (إنستاباي)" : "") + (m.is_active ? "" : " — موقوفة");
+        sel.appendChild(opt);
+    }
+    if (list.some(m => m.method_key === previous)) sel.value = previous;
+}
+
+function renderMethods() {
+    const body = $("methodsBody");
+    if (!body) return;
+    const rows = adminMethods.map(m => {
+        const isInsta = m.kind === "instapay";
+        return `
+            <tr>
+                <td><input id="methodLabel-${Number(m.id)}" type="text" value="${escapeHtml(m.label)}" style="min-width:150px;padding:6px;"></td>
+                <td>${isInsta ? "إنستاباي / أساسي" : "محفظة كاش"}</td>
+                <td><code>${escapeHtml(m.method_key)}</code></td>
+                <td><input id="methodOrder-${Number(m.id)}" type="number" value="${Number(m.sort_order || 0)}" style="width:80px;padding:6px;"></td>
+                <td>${isInsta
+                    ? '<span style="color:#059669;font-weight:700;">مفعلة دائمًا</span>'
+                    : `<select id="methodActive-${Number(m.id)}" style="padding:6px;">
+                            <option value="true" ${m.is_active ? "selected" : ""}>مفعلة</option>
+                            <option value="false" ${!m.is_active ? "selected" : ""}>موقوفة</option>
+                       </select>`}</td>
+                <td><button class="btn btn-sm" onclick="savePaymentMethod(${Number(m.id)})">حفظ</button></td>
+            </tr>
+        `;
+    }).join("");
+    body.innerHTML = rows || `<tr><td colspan="6" style="text-align:center;color:#6b7280;">لا توجد وسائل</td></tr>`;
 }
 
 async function loadWallets() {
@@ -121,7 +181,7 @@ async function loadWallets() {
             const type = w.account_type || "receive";
             return `
                 <tr>
-                    <td><b>${escapeHtml(w.provider)}</b></td>
+                    <td><b>${escapeHtml(methodName(w.provider, w.kind))}</b><div style="color:#6b7280;font-size:0.7rem;"><code>${escapeHtml(w.provider)}</code></div></td>
                     <td>
                         <select id="type-${w.id}" style="padding:6px;">
                             <option value="both" ${type === "both" ? "selected" : ""}>استقبال وإرسال</option>
@@ -129,7 +189,7 @@ async function loadWallets() {
                             <option value="send" ${type === "send" ? "selected" : ""}>إرسال فقط</option>
                         </select>
                     </td>
-                    <td><code>${escapeHtml(w.account_value)}</code></td>
+                    <td><input type="text" id="value-${w.id}" value="${escapeHtml(w.account_value)}" style="width:180px;padding:6px;direction:ltr;"></td>
                     <td>${Number(w.used_today || 0).toLocaleString()} ج.م</td>
                     <td>
                         <input type="number" id="limit-${w.id}" value="${Number(w.daily_limit || 0)}" style="width:110px; padding:6px;">
@@ -226,6 +286,51 @@ async function saveSettings() {
     }
 }
 
+async function addPaymentMethod() {
+    const label = $("newMethodLabel").value.trim();
+    const kind = $("newMethodKind").value;
+    const method_key = $("newMethodKey").value.trim().toLowerCase();
+    if (!label) {
+        alert("أدخل اسم الوسيلة أولاً.");
+        return;
+    }
+    try {
+        await apiFetch('/api/admin/methods', {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify({ label, kind, method_key })
+        });
+        $("newMethodLabel").value = "";
+        $("newMethodKey").value = "";
+        alert("✅ تمت إضافة الوسيلة وستظهر في الموقع فورًا بعد تحديث الصفحة.");
+        await loadMethods();
+    } catch (e) {
+        if (String(e.message).includes('غير مصرح')) return handleAuthError();
+        alert("⚠️ تعذر إضافة الوسيلة: " + e.message);
+    }
+}
+
+async function savePaymentMethod(id) {
+    const label = $(`methodLabel-${id}`).value.trim();
+    const sort_order = Number($(`methodOrder-${id}`).value || 0);
+    const activeEl = $(`methodActive-${id}`);
+    const body = { label, sort_order };
+    if (activeEl) body.is_active = activeEl.value === "true";
+    try {
+        await apiFetch(`/api/admin/methods/${id}`, {
+            method: "PATCH",
+            headers: authHeaders(),
+            body: JSON.stringify(body)
+        });
+        alert("✅ تم حفظ الوسيلة.");
+        await loadMethods();
+        await loadWallets();
+    } catch (e) {
+        if (String(e.message).includes('غير مصرح')) return handleAuthError();
+        alert("⚠️ تعذر حفظ الوسيلة: " + e.message);
+    }
+}
+
 async function addWalletAccount() {
     const provider = $("newWalletProvider").value;
     const account_type = $("newWalletAccountType").value;
@@ -243,7 +348,7 @@ async function addWalletAccount() {
             body: JSON.stringify({ provider, account_type, account_value, daily_limit })
         });
         $("newWalletValue").value = "";
-        alert("✅ تمت إضافة الحساب بنجاح");
+        alert("✅ تمت إضافة الحساب وسيظهر للعملاء فورًا.");
         await loadWallets();
     } catch (e) {
         if (String(e.message).includes('غير مصرح')) return handleAuthError();
@@ -252,16 +357,21 @@ async function addWalletAccount() {
 }
 
 async function saveWallet(id) {
+    const account_value = $(`value-${id}`).value.trim();
     const daily_limit = Number($(`limit-${id}`).value);
     const account_type = $(`type-${id}`).value;
     const is_active = $(`active-${id}`).value === "true";
+    if (!account_value) {
+        alert("أدخل الرقم أو عنوان IPA أولاً.");
+        return;
+    }
     try {
         await apiFetch(`/api/admin/wallets/${id}`, {
             method: "PATCH",
             headers: authHeaders(),
-            body: JSON.stringify({ daily_limit, is_active, account_type })
+            body: JSON.stringify({ account_value, daily_limit, is_active, account_type })
         });
-        alert("✅ تم حفظ بيانات الحساب");
+        alert("✅ تم حفظ بيانات الحساب وستظهر التعديلات للعملاء فورًا.");
         await loadWallets();
     } catch (e) {
         if (String(e.message).includes('غير مصرح')) return handleAuthError();
@@ -306,6 +416,8 @@ window.loginAdmin = loginAdmin;
 window.logoutAdmin = logoutAdmin;
 window.saveSettings = saveSettings;
 window.addWalletAccount = addWalletAccount;
+window.addPaymentMethod = addPaymentMethod;
+window.savePaymentMethod = savePaymentMethod;
 window.updateOrderStatus = updateOrderStatus;
 window.saveWallet = saveWallet;
 window.resetWalletUsage = resetWalletUsage;

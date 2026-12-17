@@ -94,16 +94,51 @@
         </div>
 
         <div class="card">
+            <h3>🧩 وسائل وطرق التحويل</h3>
+            <div class="note">أي وسيلة تضيفها هنا ستظهر تلقائياً في الموقع وفي قائمة «الوسيلة» عند إضافة الحسابات أدناه. وسيلة إنستاباي الأساسية واحدة ويمكن تغيير اسمها فقط.</div>
+            <div class="grid-2">
+                <div class="form-group">
+                    <label>اسم الوسيلة (كما يظهر للعميل):</label>
+                    <input type="text" id="newMethodLabel" placeholder="مثال: فوري / وي باي / محفظة بنكية">
+                </div>
+                <div class="form-group">
+                    <label>نوع الوسيلة:</label>
+                    <select id="newMethodKind">
+                        <option value="wallet">محفظة كاش (تظهر في اختيارات العميل)</option>
+                        <option value="instapay">إنستاباي / تحويل أساسي</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>كود الوسيلة (اختياري - أحرف إنجليزية):</label>
+                    <input type="text" id="newMethodKey" placeholder="اتركه فارغاً لتوليده تلقائياً">
+                </div>
+            </div>
+            <button class="btn btn-sm" onclick="addPaymentMethod()">➕ إضافة وسيلة جديدة</button>
+
+            <div style="overflow-x:auto;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>الاسم</th>
+                            <th>النوع</th>
+                            <th>الكود</th>
+                            <th>الترتيب</th>
+                            <th>الحالة</th>
+                            <th>إجراءات</th>
+                        </tr>
+                    </thead>
+                    <tbody id="methodsBody"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
             <h3>💳 محافظ وحسابات الاستقبال والإرسال والحد اليومي</h3>
+            <div class="note">غيّر الرقم أو الحد اليومي أو نوع الحساب أو الحالة ثم اضغط «حفظ»؛ التعديلات تظهر للعميل فورًا عند فتح نافذة التحويل.</div>
             <div class="grid-2">
                 <div class="form-group">
                     <label>الوسيلة:</label>
-                    <select id="newWalletProvider">
-                        <option value="vodafone">فودافون كاش</option>
-                        <option value="etisalat">اتصالات كاش</option>
-                        <option value="orange">أورنج كاش</option>
-                        <option value="instapay">إنستاباي (IPA)</option>
-                    </select>
+                    <select id="newWalletProvider"></select>
                 </div>
                 <div class="form-group">
                     <label>نوع الحساب:</label>
